@@ -1,3 +1,53 @@
+name: Build clawdget aarch64-musl
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl make gcc xz-utils wget tar
+
+      - name: Download aarch64 musl toolchain
+        run: |
+          set -euo pipefail
+
+          mkdir -p /opt/x-tools
+          curl -fL --retry 3 \
+            -o /tmp/aarch64-musl.tar.xz \
+            https://github.com/cross-tools/musl-cross/releases/latest/download/aarch64-unknown-linux-musl.tar.xz
+
+          tar --no-same-owner -xf /tmp/aarch64-musl.tar.xz -C /opt/x-tools
+
+          echo "==> extracted toolchain files"
+          find /opt/x-tools -maxdepth 5 -type f \( \
+            -name '*gcc' -o \
+            -name '*ar' -o \
+            -name '*strip' \
+          \) | head -80
+
+          GCC_BIN="$(find /opt/x-tools -type f -name 'aarch64-unknown-linux-musl-gcc' | head -1)"
+          if [ -z "$GCC_BIN" ]; then
+            echo "ERROR: aarch64-unknown-linux-musl-gcc not found"
+            find /opt/x-tools -type f -name '*gcc*' | head -50
+            exit 1
+          fi
+
+          TOOLCHAIN_BIN="$(dirname "$GCC_BIN")"
+          echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
+          echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
+          "$GCC_BIN" --version
+
       - name: Patch build script
         run: |
           set -euo pipefail
@@ -11,71 +61,65 @@
             's#tar xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
 
-          # 关闭格式截断警告
+          # 格式截断警告不视为错误
           sed -i \
             's#-std=gnu99 -Os -Wall#-std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow#g' \
             build-static.sh
 
-          # 第一条编译命令：保留全部错误输出
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("build-static.sh")
-          s = p.read_text()
+          # 第一条编译命令保留完整日志
+          sed -i \
+            's# -o "$OUT/clawdget" 2>/dev/null; then# -o "$OUT/clawdget" 2>\&1 | tee "$OUT/clawdget-build.log"; then#' \
+            build-static.sh
 
-          old = '''if ! $CC -std=gnu99 -Os -Wall -Isrc -Ithirdparty \\
-        -I"$DEPS/curl-$CURL_VER/include" -I"$STAGE/include" \\
-        src/*.c thirdparty/cjson.c \\
-        "$DEPS/curl-$CURL_VER/lib/.libs/libcurl.a" \\
-        "$STAGE/lib/libmbedtls.a" "$STAGE/lib/libmbedx509.a" \\
-        "$STAGE/lib/libmbedcrypto.a" \\
-        -static $STATIC_LIBS -o "$OUT/clawdget" 2>/dev/null; then'''
+          # 第二条回退链接命令也保留日志
+          sed -i \
+            's# -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget"$# -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget" 2>\&1 | tee -a "$OUT/clawdget-build.log"#' \
+            build-static.sh
 
-          new = '''if ! $CC -std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow -Isrc -Ithirdparty \\
-        -I"$DEPS/curl-$CURL_VER/include" -I"$STAGE/include" \\
-        src/*.c thirdparty/cjson.c \\
-        "$DEPS/curl-$CURL_VER/lib/.libs/libcurl.a" \\
-        "$STAGE/lib/libmbedtls.a" "$STAGE/lib/libmbedx509.a" \\
-        "$STAGE/lib/libmbedcrypto.a" \\
-        -static $STATIC_LIBS -o "$OUT/clawdget" 2>&1 | tee "$OUT/clawdget-build.log"; then'''
-
-          if old not in s:
-              raise SystemExit("first compile block not found")
-
-          s = s.replace(old, new)
-
-          old2 = '''    $CC -std=gnu99 -Os -Wall -Isrc -Ithirdparty \\
-        -I"$DEPS/curl-$CURL_VER/include" -I"$STAGE/include" \\
-        src/*.c thirdparty/cjson.c \\
-        "$DEPS/curl-$CURL_VER/lib/.libs/libcurl.a" \\
-        "$STAGE/lib/libmbedtls.a" "$STAGE/lib/libmbedx509.a" \\
-        "$STAGE/lib/libmbedcrypto.a" \\
-        -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget"'''
-
-          new2 = '''    $CC -std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow -Isrc -Ithirdparty \\
-        -I"$DEPS/curl-$CURL_VER/include" -I"$STAGE/include" \\
-        src/*.c thirdparty/cjson.c \\
-        "$DEPS/curl-$CURL_VER/lib/.libs/libcurl.a" \\
-        "$STAGE/lib/libmbedtls.a" "$STAGE/lib/libmbedx509.a" \\
-        "$STAGE/lib/libmbedcrypto.a" \\
-        -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget" 2>&1 | tee -a "$OUT/clawdget-build.log"'''
-
-          if old2 not in s:
-              raise SystemExit("second compile block not found")
-
-          s = s.replace(old2, new2)
-
-          # 链接失败时立即退出，不要继续 strip 和打印 done
-          s = s.replace(
-              '${CROSS}strip "$OUT/clawdget" 2>/dev/null || true',
-              '''if [ ! -f "$OUT/clawdget" ]; then
-    echo "ERROR: clawdget binary was not generated"
-    exit 1
-fi
-${CROSS}strip "$OUT/clawdget" 2>/dev/null || true'''
-          )
-
-          p.write_text(s)
-          PY
+          # 链接失败时立即退出，避免继续执行 strip 和 done
+          sed -i \
+            's#^${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#test -f "$OUT/clawdget" || { echo "ERROR: clawdget binary was not generated"; exit 1; }\n${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#' \
+            build-static.sh
 
           echo "===== patched link section ====="
-          grep -n 'clawdget-build.log\|Wno-error\|binary was not generated' build-static.sh
+          grep -n 'Wno-error\|clawdget-build.log\|binary was not generated' build-static.sh
+
+      - name: Build static binary
+        run: |
+          set -euo pipefail
+
+          echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN"
+          ls -l "$TOOLCHAIN_BIN"/aarch64-unknown-linux-musl-*
+
+          CROSS=aarch64-unknown-linux-musl- ./build-static.sh build-aarch64
+
+      - name: Show build log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+
+          if [ -f build-aarch64/clawdget-build.log ]; then
+            echo "===== clawdget build log ====="
+            tail -n 300 build-aarch64/clawdget-build.log
+          else
+            echo "No clawdget-build.log found"
+          fi
+
+          echo "===== build-aarch64 directory ====="
+          find build-aarch64 -maxdepth 2 -type f -ls || true
+
+      - name: Verify binary
+        run: |
+          set -euo pipefail
+
+          ls -lh build-aarch64/clawdget
+          file build-aarch64/clawdget
+          aarch64-unknown-linux-musl-strip build-aarch64/clawdget || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: clawdget-aarch64-musl
+          path: |
+            build-aarch64/clawdget
+            build-aarch64/clawdget-build.log
