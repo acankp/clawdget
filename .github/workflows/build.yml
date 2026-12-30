@@ -21,18 +21,42 @@ jobs:
       - name: Download aarch64 musl toolchain
         run: |
           set -euo pipefail
+
           mkdir -p /opt/x-tools
+
           curl -fL --retry 3 \
             -o /tmp/aarch64-musl.tar.xz \
             https://github.com/cross-tools/musl-cross/releases/latest/download/aarch64-unknown-linux-musl.tar.xz
+
           tar --no-same-owner -xf /tmp/aarch64-musl.tar.xz -C /opt/x-tools
-          TOOLCHAIN_BIN="$(dirname "$(find /opt/x-tools -type f -name 'aarch64-unknown-linux-musl-gcc' | head -1)")"
+
+          echo "==> extracted toolchain files"
+          find /opt/x-tools -maxdepth 5 -type f \( \
+            -name '*gcc' -o \
+            -name '*ar' -o \
+            -name '*strip' \
+          \) | head -80
+
+          GCC_BIN="$(find /opt/x-tools -type f -name 'aarch64-unknown-linux-musl-gcc' | head -1)"
+
+          if [ -z "$GCC_BIN" ]; then
+            echo "ERROR: aarch64-unknown-linux-musl-gcc not found"
+            echo "Available gcc-like files:"
+            find /opt/x-tools -type f -name '*gcc*' | head -50
+            exit 1
+          fi
+
+          TOOLCHAIN_BIN="$(dirname "$GCC_BIN")"
           echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
           echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
-          aarch64-unknown-linux-musl-gcc --version
+
+          echo "==> gcc version"
+          "$GCC_BIN" --version
 
       - name: Patch tar ownership issue
         run: |
+          set -euo pipefail
+
           sed -i \
             's#tar xzf "\$DEPS/mbedtls-\$MBEDTLS_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
@@ -45,12 +69,20 @@ jobs:
 
       - name: Build static binary
         run: |
+          set -euo pipefail
+
+          echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN"
+          ls -l "$TOOLCHAIN_BIN"/aarch64-unknown-linux-musl-*
+
           CROSS=aarch64-unknown-linux-musl- ./build-static.sh build-aarch64
 
       - name: Verify binary
         run: |
+          set -euo pipefail
+
           ls -lh build-aarch64/clawdget
           file build-aarch64/clawdget
+
           aarch64-unknown-linux-musl-strip build-aarch64/clawdget || true
 
       - name: Upload artifact
