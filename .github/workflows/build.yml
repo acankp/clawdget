@@ -66,17 +66,17 @@ jobs:
             's#-std=gnu99 -Os -Wall#-std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow#g' \
             build-static.sh
 
-          # 第一条编译命令保留完整日志
+          # 第一条编译命令：不要丢弃错误输出
           sed -i \
             's# -o "$OUT/clawdget" 2>/dev/null; then# -o "$OUT/clawdget" 2>\&1 | tee "$OUT/clawdget-build.log"; then#' \
             build-static.sh
 
-          # 第二条回退链接命令也保留日志
+          # 第二条回退链接命令：也保留日志
           sed -i \
             's# -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget"$# -static $STATIC_LIBS -lgcc_eh -o "$OUT/clawdget" 2>\&1 | tee -a "$OUT/clawdget-build.log"#' \
             build-static.sh
 
-          # 链接失败时立即退出，避免继续执行 strip 和 done
+          # 链接失败时立即退出
           sed -i \
             's#^${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#test -f "$OUT/clawdget" || { echo "ERROR: clawdget binary was not generated"; exit 1; }\n${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#' \
             build-static.sh
