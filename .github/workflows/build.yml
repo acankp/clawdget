@@ -41,7 +41,6 @@ jobs:
 
           if [ -z "$GCC_BIN" ]; then
             echo "ERROR: aarch64-unknown-linux-musl-gcc not found"
-            echo "Available gcc-like files:"
             find /opt/x-tools -type f -name '*gcc*' | head -50
             exit 1
           fi
@@ -50,13 +49,13 @@ jobs:
           echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
           echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
 
-          echo "==> gcc version"
           "$GCC_BIN" --version
 
-      - name: Patch tar ownership issue
+      - name: Patch build script
         run: |
           set -euo pipefail
 
+          # 修复 tar 属主问题
           sed -i \
             's#tar xzf "\$DEPS/mbedtls-\$MBEDTLS_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
@@ -65,7 +64,12 @@ jobs:
             's#tar xzf "\$DEPS/curl-\$CURL_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
 
-          grep -n 'tar .*xzf' build-static.sh
+          # 关闭可能导致构建失败的格式截断警告
+          sed -i \
+            's#-std=gnu99 -Os -Wall#-std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow#g' \
+            build-static.sh
+
+          grep -n 'tar .*xzf\|std=gnu99' build-static.sh
 
       - name: Build static binary
         run: |
