@@ -1,0 +1,53 @@
+name: Build clawdget aarch64-musl
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl make gcc xz-utils wget tar
+
+      - name: Download aarch64 musl toolchain
+        run: |
+          wget -q https://musl.cc/aarch64-linux-musl-cross.tgz
+          tar xzf aarch64-linux-musl-cross.tgz
+          echo "$PWD/aarch64-linux-musl-cross/bin" >> "$GITHUB_PATH"
+
+      - name: Patch tar ownership issue
+        run: |
+          sed -i \
+            's#tar xzf "\$DEPS/mbedtls-\$MBEDTLS_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#' \
+            build-static.sh
+
+          sed -i \
+            's#tar xzf "\$DEPS/curl-\$CURL_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
+            build-static.sh
+
+          grep -n 'tar .*xzf' build-static.sh
+
+      - name: Build static binary
+        run: |
+          CROSS=aarch64-linux-musl- ./build-static.sh build-aarch64
+
+      - name: Verify binary
+        run: |
+          ls -lh build-aarch64/clawdget
+          file build-aarch64/clawdget
+          aarch64-linux-musl-strip build-aarch64/clawdget || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: clawdget-aarch64-musl
+          path: build-aarch64/clawdget
