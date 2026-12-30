@@ -510,6 +510,7 @@ int provider_chat(const config_t *cfg, cJSON *messages, cJSON *tools_defs,
 			 cfg->api_key);
 		hdrs[nh++] = auth_bearer;
 	}
+	hdrs[nh] = NULL;
 
 	int ret = -1;
 	sstate_t st;
