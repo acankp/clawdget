@@ -20,9 +20,16 @@ jobs:
 
       - name: Download aarch64 musl toolchain
         run: |
-          wget -q https://musl.cc/aarch64-linux-musl-cross.tgz
-          tar xzf aarch64-linux-musl-cross.tgz
-          echo "$PWD/aarch64-linux-musl-cross/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          mkdir -p /opt/musl-cross
+          curl -fL --retry 3 \
+            -o /tmp/aarch64-musl.tar.xz \
+            https://github.com/userdocs/musl-cross-make/releases/latest/download/aarch64-linux-musl.tar.xz
+          tar --no-same-owner -xf /tmp/aarch64-musl.tar.xz -C /opt/musl-cross
+          TOOLCHAIN_BIN="$(dirname "$(find /opt/musl-cross -type f -name 'aarch64-linux-musl-gcc' | head -1)")"
+          echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
+          echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
+          aarch64-linux-musl-gcc --version
 
       - name: Patch tar ownership issue
         run: |
