@@ -23,7 +23,6 @@ jobs:
           set -euo pipefail
 
           mkdir -p /opt/x-tools
-
           curl -fL --retry 3 \
             -o /tmp/aarch64-musl.tar.xz \
             https://github.com/cross-tools/musl-cross/releases/latest/download/aarch64-unknown-linux-musl.tar.xz
@@ -38,7 +37,6 @@ jobs:
           \) | head -80
 
           GCC_BIN="$(find /opt/x-tools -type f -name 'aarch64-unknown-linux-musl-gcc' | head -1)"
-
           if [ -z "$GCC_BIN" ]; then
             echo "ERROR: aarch64-unknown-linux-musl-gcc not found"
             find /opt/x-tools -type f -name '*gcc*' | head -50
@@ -48,7 +46,6 @@ jobs:
           TOOLCHAIN_BIN="$(dirname "$GCC_BIN")"
           echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
           echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
-
           "$GCC_BIN" --version
 
       - name: Patch build script
@@ -57,19 +54,24 @@ jobs:
 
           # 修复 tar 属主问题
           sed -i \
-            's#tar xzf "\$DEPS/mbedtls-\$MBEDTLS_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#' \
+            's#tar xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#tar --no-same-owner -xzf "$DEPS/mbedtls-$MBEDTLS_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
 
           sed -i \
-            's#tar xzf "\$DEPS/curl-\$CURL_VER.tar.gz" -C "\$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
+            's#tar xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
 
-          # 关闭可能导致构建失败的格式截断警告
+          # 保留格式截断警告，但不把它当作错误
           sed -i \
             's#-std=gnu99 -Os -Wall#-std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow#g' \
             build-static.sh
 
-          grep -n 'tar .*xzf\|std=gnu99' build-static.sh
+          # 第一条编译命令原来把 stderr 丢弃；改为保存完整日志
+          sed -i \
+            's# 2>/dev/null; then# 2>\&1 | tee "$OUT/clawdget-build.log"; then#' \
+            build-static.sh
+
+          grep -n 'tar .*xzf\|std=gnu99\|clawdget-build.log' build-static.sh
 
       - name: Build static binary
         run: |
@@ -80,17 +82,28 @@ jobs:
 
           CROSS=aarch64-unknown-linux-musl- ./build-static.sh build-aarch64
 
+      - name: Show build log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [ -f build-aarch64/clawdget-build.log ]; then
+            echo "===== clawdget build log ====="
+            tail -n 200 build-aarch64/clawdget-build.log
+          else
+            echo "No clawdget-build.log found"
+          fi
+
       - name: Verify binary
         run: |
           set -euo pipefail
-
           ls -lh build-aarch64/clawdget
           file build-aarch64/clawdget
-
           aarch64-unknown-linux-musl-strip build-aarch64/clawdget || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: clawdget-aarch64-musl
-          path: build-aarch64/clawdget
+          path: |
+            build-aarch64/clawdget
+            build-aarch64/clawdget-build.log
