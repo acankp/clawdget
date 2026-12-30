@@ -61,17 +61,28 @@ jobs:
             's#tar xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#tar --no-same-owner -xzf "$DEPS/curl-$CURL_VER.tar.gz" -C "$DEPS"#' \
             build-static.sh
 
-          # 保留格式截断警告，但不把它当作错误
+          # 格式截断警告不视为错误
           sed -i \
             's#-std=gnu99 -Os -Wall#-std=gnu99 -Os -Wall -Wno-error=format-truncation -Wno-error=format-overflow#g' \
             build-static.sh
 
-          # 第一条编译命令原来把 stderr 丢弃；改为保存完整日志
+          # 第一条编译命令原来用 2>/dev/null 隐藏错误，改为保存日志
           sed -i \
             's# 2>/dev/null; then# 2>\&1 | tee "$OUT/clawdget-build.log"; then#' \
             build-static.sh
 
-          grep -n 'tar .*xzf\|std=gnu99\|clawdget-build.log' build-static.sh
+          # 第二条回退链接命令也保存日志
+          sed -i \
+            's# -o "$OUT/clawdget"$# -o "$OUT/clawdget" 2>\&1 | tee -a "$OUT/clawdget-build.log"#' \
+            build-static.sh
+
+          # 防止脚本在链接失败后继续打印 done
+          sed -i \
+            's#^${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#test -f "$OUT/clawdget" || { echo "ERROR: clawdget binary was not generated"; exit 1; }\n${CROSS}strip "$OUT/clawdget" 2>/dev/null || true#' \
+            build-static.sh
+
+          echo "===== patched link section ====="
+          grep -n 'std=gnu99\|clawdget-build.log\|test -f' build-static.sh
 
       - name: Build static binary
         run: |
@@ -86,16 +97,21 @@ jobs:
         if: failure()
         run: |
           set -euo pipefail
+
           if [ -f build-aarch64/clawdget-build.log ]; then
             echo "===== clawdget build log ====="
-            tail -n 200 build-aarch64/clawdget-build.log
+            tail -n 300 build-aarch64/clawdget-build.log
           else
             echo "No clawdget-build.log found"
           fi
 
+          echo "===== build-aarch64 directory ====="
+          find build-aarch64 -maxdepth 2 -type f -ls || true
+
       - name: Verify binary
         run: |
           set -euo pipefail
+
           ls -lh build-aarch64/clawdget
           file build-aarch64/clawdget
           aarch64-unknown-linux-musl-strip build-aarch64/clawdget || true
