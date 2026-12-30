@@ -21,15 +21,15 @@ jobs:
       - name: Download aarch64 musl toolchain
         run: |
           set -euo pipefail
-          mkdir -p /opt/musl-cross
+          mkdir -p /opt/x-tools
           curl -fL --retry 3 \
             -o /tmp/aarch64-musl.tar.xz \
-            https://github.com/userdocs/musl-cross-make/releases/latest/download/aarch64-linux-musl.tar.xz
-          tar --no-same-owner -xf /tmp/aarch64-musl.tar.xz -C /opt/musl-cross
-          TOOLCHAIN_BIN="$(dirname "$(find /opt/musl-cross -type f -name 'aarch64-linux-musl-gcc' | head -1)")"
+            https://github.com/cross-tools/musl-cross/releases/latest/download/aarch64-unknown-linux-musl.tar.xz
+          tar --no-same-owner -xf /tmp/aarch64-musl.tar.xz -C /opt/x-tools
+          TOOLCHAIN_BIN="$(dirname "$(find /opt/x-tools -type f -name 'aarch64-unknown-linux-musl-gcc' | head -1)")"
           echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
           echo "TOOLCHAIN_BIN=$TOOLCHAIN_BIN" >> "$GITHUB_ENV"
-          aarch64-linux-musl-gcc --version
+          aarch64-unknown-linux-musl-gcc --version
 
       - name: Patch tar ownership issue
         run: |
@@ -45,13 +45,13 @@ jobs:
 
       - name: Build static binary
         run: |
-          CROSS=aarch64-linux-musl- ./build-static.sh build-aarch64
+          CROSS=aarch64-unknown-linux-musl- ./build-static.sh build-aarch64
 
       - name: Verify binary
         run: |
           ls -lh build-aarch64/clawdget
           file build-aarch64/clawdget
-          aarch64-linux-musl-strip build-aarch64/clawdget || true
+          aarch64-unknown-linux-musl-strip build-aarch64/clawdget || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
