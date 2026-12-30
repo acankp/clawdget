@@ -28,9 +28,9 @@ int pc_http_url_is_local(const char *url);
 typedef void (*pc_sse_cb)(const char *payload, void *ud);
 
 typedef struct {
-	long  http_code;      /* 0 if unknown */
-	char *err_body;       /* response body when HTTP >= 400 (malloc'd), else NULL */
-	char  curl_err[256];  /* curl error string if transport failure */
+    long  http_code;      /* 0 if unknown */
+    char *err_body;       /* response body when HTTP >= 400 (malloc'd), else NULL */
+    char  curl_err[256];  /* curl error string if transport failure */
 } pc_http_result;
 
 /* POST JSON body to url, stream the response through sse_cb line by line.
@@ -38,19 +38,45 @@ typedef struct {
  * -1 on transport error (curl_err set), -2 on HTTP error (err_body set).
  * Non-200 response bodies are NOT passed to sse_cb. */
 int http_post_stream(const char *url, const char *auth_bearer,
-		     const char *body, pc_sse_cb cb, void *ud,
-		     pc_http_result *res);
+                     const char *body, pc_sse_cb cb, void *ud,
+                     pc_http_result *res);
+
+/* POST JSON body with caller-supplied headers, stream the response through
+ * sse_cb line by line.
+ *
+ * headers is a NULL-terminated array of complete header strings, for example:
+ *   const char *headers[] = {
+ *       "x-api-key: ...",
+ *       "anthropic-version: 2023-06-01",
+ *       NULL
+ *   };
+ *
+ * Returns 0 on HTTP 2xx, -1 on transport error, -2 on HTTP error.
+ */
+int http_post_stream_h(const char *url, const char *const *headers,
+                       const char *body, pc_sse_cb cb, void *ud,
+                       pc_http_result *res);
 
 /* POST and collect the entire response body into *out (malloc'd).
  * Same return conventions: 0 / -1 transport / -2 HTTP error (out = body). */
 int http_post_collect(const char *url, const char *auth_bearer,
-		      const char *body, size_t max_bytes,
-		      char **out, pc_http_result *res);
+                      const char *body, size_t max_bytes,
+                      char **out, pc_http_result *res);
+
+/* POST JSON body with caller-supplied headers and collect the entire
+ * response body into *out (malloc'd).
+ *
+ * headers is a NULL-terminated array of complete header strings.
+ * Returns 0 on HTTP 2xx, -1 on transport error, -2 on HTTP error.
+ */
+int http_post_collect_h(const char *url, const char *const *headers,
+                        const char *body, size_t max_bytes,
+                        char **out, pc_http_result *res);
 
 /* Simple GET, response collected into *out (malloc'd, NUL terminated),
  * truncated at max_bytes. Returns 0 / -1 / -2 like above (out may still be
  * set on -2 for error bodies). */
 int http_get(const char *url, const char *auth_bearer, size_t max_bytes,
-	     char **out, pc_http_result *res);
+             char **out, pc_http_result *res);
 
 #endif
